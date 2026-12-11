@@ -56,11 +56,68 @@ static void usage(const char *prog)
  * If verbose is set, append " hit", " miss", or " miss eviction" without
  * a newline. replay() prints the trace entry and the trailing newline.
  */
+
 static void access_cache(uint64_t addr)
 {
-    (void)addr;
-    (void)tick;
+    /* Step 1: Extract set index and tag */
+    uint64_t set_index = (b == 64) ? 0 :
+        ((addr >> b) & ((1ULL << s) - 1));
+
+    uint64_t tag = (s + b == 64) ? 0 :
+        (addr >> (s + b));
+
+    line_t *set = cache + (size_t)set_index * E;
+
+    /* Step 2: Update logical clock */
+    tick++;
+
+    int empty = -1;
+    int lru = 0;
+
+    /* Step 3: Search for a hit, an empty line and the LRU line */
+    for (int i = 0; i < E; i++) {
+
+        if (set[i].valid && set[i].tag == tag) {
+            hits++;
+            set[i].last_used = tick;
+
+            if (verbose)
+                printf(" hit");
+
+            return;
+        }
+
+        if (!set[i].valid && empty == -1)
+            empty = i;
+
+        if (set[i].last_used < set[lru].last_used)
+            lru = i;
+    }
+
+    /* Step 4: Handle cache miss */
+    misses++;
+
+    int target;
+
+    if (empty != -1) {
+        target = empty;
+
+        if (verbose)
+            printf(" miss");
+    } else {
+        evictions++;
+        target = lru;
+
+        if (verbose)
+            printf(" miss eviction");
+    }
+
+    /* Step 5: Load the new block */
+    set[target].valid = 1;
+    set[target].tag = tag;
+    set[target].last_used = tick;
 }
+
 
 /* replay - run every data access in the trace through the cache */
 static void replay(FILE *fp)
